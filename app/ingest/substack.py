@@ -389,8 +389,17 @@ def sync_account(account) -> tuple[int, str, list[dict]]:
     new_count, mirrored, link_only, episodes = 0, 0, 0, 0
     items: list[dict] = []  # collected for the unified digest (one push per run)
 
+    synced, unreachable = set(), []
     for pub in pubs:
-        archive = fetch_archive(s, pub["base_url"], config.SUBSTACK_BACKFILL_POSTS)
+        # one dead host must not abort every pub after it in the list
+        try:
+            archive = fetch_archive(s, pub["base_url"], config.SUBSTACK_BACKFILL_POSTS)
+        except requests.RequestException as e:
+            log.warning("[%s] %s: archive unreachable at %s, skipping: %s",
+                        account["label"], pub["name"], pub["base_url"], e)
+            unreachable.append(pub["name"])
+            continue
+        synced.add(pub["name"])
         log.info("[%s] %s: %d posts in archive window", account["label"], pub["name"], len(archive))
         for post in archive:
             post_id = post.get("id")
@@ -618,6 +627,10 @@ def sync_account(account) -> tuple[int, str, list[dict]]:
 
     status = (f"OK: {len(pubs)} publications, {new_count} new "
               f"({mirrored} mirrored, {link_only} link-only, {episodes} episodes)")
+    # a pub that also synced under another base (stale custom domain) isn't missing
+    missing = sorted(set(unreachable) - synced)
+    if missing:
+        status += f"; {len(missing)} unreachable: {', '.join(missing)}"
     return new_count, status, items
 
 

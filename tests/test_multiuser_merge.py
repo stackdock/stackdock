@@ -417,3 +417,35 @@ def test_same_titled_paid_episodes_get_distinct_audio_keys(world):
     keys = [db.get_episode_by_guid(f"substack:{i}")["audio_key"] for i in (41, 42)]
     assert keys[0] != keys[1]                 # distinct objects
     assert len(set(world.downloads)) == 2     # two separate uploads
+
+
+def test_unreachable_pub_does_not_abort_account_sync(world, monkeypatch):
+    """A dead host mid-list (stale custom domain, Dec 2026) is skipped; the pubs
+    after it still sync and the status names it."""
+    dead = "https://dead.example.com"
+    _member(world, "alice", "c1",
+            [("Blog X", X), ("Dead Blog", dead), ("Blog Y", Y)], paid=[])
+    real = world.fetch_archive
+
+    def flaky(s, base, n):
+        if base == dead:
+            raise substack.requests.exceptions.SSLError("self-signed certificate")
+        return real(s, base, n)
+
+    monkeypatch.setattr(substack, "fetch_archive", flaky)
+    _, status, _ = substack.sync_account(_account_row("alice's account"))
+
+    assert db.find_article_match(f"{Y}/p/y-post") is not None
+    assert status.startswith("OK:") and "1 unreachable: Dead Blog" in status
+
+
+def test_dead_duplicate_base_of_a_synced_pub_is_not_reported(world, monkeypatch):
+    dead = "https://dead.example.com"
+    _member(world, "alice", "c1", [("Blog X", X), ("Blog X", dead)], paid=[])
+    real = world.fetch_archive
+    monkeypatch.setattr(
+        substack, "fetch_archive",
+        lambda s, base, n: (_ for _ in ()).throw(substack.requests.ConnectionError("x"))
+        if base == dead else real(s, base, n))
+    _, status, _ = substack.sync_account(_account_row("alice's account"))
+    assert "unreachable" not in status
