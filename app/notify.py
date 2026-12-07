@@ -125,6 +125,22 @@ def alert_if_stale(account, new_status: str, service: str, get_user, set_alert) 
         set_alert(account["id"], now.isoformat())
 
 
+def notify_ingest_stall(source: str, days: float, last: datetime, reminder: bool = False) -> bool:
+    """A source has synced nothing new for days (see app/watchdog.py)."""
+    return _post({
+        "embeds": [{
+            "title": (f"🔁 Reminder: {source} still not pulling" if reminder
+                      else f"⚠️ {source} has stopped pulling"),
+            "description": (f"No new {source} articles or episodes for **{days:.1f} days** "
+                            f"(last item {last:%d %b %H:%M} UTC). Syncs may be reporting OK "
+                            f"while fetching nothing.\n"
+                            f"Admin: check {config.PUBLIC_BASE_URL}/status and the logs."),
+            "color": 0xC0392B,
+            "footer": {"text": "Stackdock · sync health"},
+        }]
+    })
+
+
 # ---- Unified push: one digest per sync run, across all users & publications ----
 
 DIGEST_MAX_LINES = 15

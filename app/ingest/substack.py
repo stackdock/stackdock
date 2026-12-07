@@ -6,7 +6,7 @@ connected account we:
 
   1. Fetch the account's subscription list   (substack.com/api/v1/subscriptions)
   2. For each publication, page through its archive
-                                              ({pub}/api/v1/archive?sort=new&offset=N)
+                                              ({pub}/api/v1/archive?sort=new&cursor=...)
   3. For each post we haven't stored yet, fetch the full body
                                               ({pub}/api/v1/posts/{slug})
 
@@ -268,16 +268,43 @@ def get_publications(s: requests.Session) -> list[dict] | None:
 
 
 def fetch_archive(s: requests.Session, base_url: str, max_posts: int) -> list[dict]:
-    posts, offset = [], 0
+    """Newest-first archive posts. Substack switched /api/v1/archive (Nov 2026)
+    from offset paging returning a bare list to cursor paging returning
+    {"posts": [...], "nextCursor": "..."} -- and now 400s on any `offset`.
+    Both shapes are handled so an old-style pub still pages correctly."""
+    posts = []
+    cursor, offset = None, 0
     while len(posts) < max_posts:
-        batch = _get_json(s, f"{base_url}/api/v1/archive",
-                          params={"sort": "new", "offset": offset, "limit": PAGE_SIZE})
-        if not isinstance(batch, list) or not batch:
+        params = {"sort": "new", "limit": PAGE_SIZE}
+        if cursor:
+            params["cursor"] = cursor
+        elif offset:
+            params["offset"] = offset
+        r = polite_get(s, f"{base_url}/api/v1/archive", params=params)
+        if r is None or r.status_code != 200:
+            if r is not None:
+                log.warning("archive fetch %s -> HTTP %s: %s",
+                            base_url, r.status_code, r.text[:200])
+            break
+        try:
+            data = r.json()
+        except ValueError:
+            break
+        if isinstance(data, dict):
+            batch = data.get("posts") or []
+            cursor = data.get("nextCursor")
+        else:
+            batch, cursor = (data if isinstance(data, list) else []), None
+        if not batch:
             break
         posts.extend(batch)
-        if len(batch) < PAGE_SIZE:
-            break
-        offset += len(batch)
+        if isinstance(data, dict):
+            if not cursor:
+                break
+        else:
+            if len(batch) < PAGE_SIZE:
+                break
+            offset += len(batch)
     return posts[:max_posts]
 
 

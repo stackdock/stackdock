@@ -142,6 +142,9 @@ NYT_POLL_MINUTES = int(os.getenv("NYT_POLL_MINUTES", "15"))
 # ---- Stale-cookie reminders ----
 # Re-alert this often (hours) while a cookie stays stale. 0 = alert once only.
 STALE_REMINDER_HOURS = int(os.getenv("STALE_REMINDER_HOURS", "24"))
+# Ingest watchdog: Discord alert when Substack/Patreon store nothing new for
+# this many days (re-alerts every STALE_REMINDER_HOURS). 0 disables.
+INGEST_STALL_DAYS = float(os.getenv("INGEST_STALL_DAYS", "2"))
 
 # ---- Object storage (Cloudflare R2 / Backblaze B2 / any S3-compatible) ----
 S3_ENDPOINT_URL = os.getenv("S3_ENDPOINT_URL", "")

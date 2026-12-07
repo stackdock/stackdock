@@ -17,7 +17,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import auth, config, db, feedgen, metrics, notify, plex, radio, sanitize, storage
+from . import auth, config, db, feedgen, metrics, notify, plex, radio, sanitize, storage, watchdog
 from .ingest import email_ingest, mde, nyt, patreon, podcast_rss, rss_articles, substack, youtube
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -49,7 +49,7 @@ JOBS = {"email": email_ingest.run, "podcasts": podcast_rss.run,
         "articles": rss_articles.run, "radio": radio.run,
         "substack_refresh": substack.refresh_locked,
         "verify_paid": substack.verify_paid_access, "youtube": youtube.run,
-        "mde": mde.run, "mde_catalogue": mde.refresh}
+        "mde": mde.run, "mde_catalogue": mde.refresh, "watchdog": watchdog.run}
 
 
 def run_job(job_id: str) -> int | None:
@@ -192,6 +192,11 @@ async def lifespan(app: FastAPI):
                       minutes=config.MDE_CATALOGUE_MINUTES, id="mde_catalogue",
                       max_instances=1, coalesce=True,
                       next_run_time=now + timedelta(seconds=130))
+    # ingest watchdog: first run 20 min after boot so the kickoff syncs above
+    # land first (a deploy that fixes a stall must not alert on its way up)
+    scheduler.add_job(_tracked("watchdog"), "interval", hours=1, id="watchdog",
+                      max_instances=1, coalesce=True,
+                      next_run_time=now + timedelta(minutes=20))
     scheduler.start()
     log.info("Stackdock started. Feed: %s/feed/%s/all.xml", config.PUBLIC_BASE_URL, config.FEED_TOKEN)
     yield
@@ -381,6 +386,15 @@ def account_invite(request: Request, user=Depends(auth.current_user)):
 def help_page(request: Request, user=Depends(auth.current_user)):
     """Member guide: install on mobile, connect a Substack cookie, offline saves."""
     return render(request, "help.html", user=user)
+
+
+MAP_URL = "https://experience.arcgis.com/experience/ebe374c40c1a4231a06075155b0e8cb9"
+
+
+@app.get("/map", response_class=HTMLResponse)
+def map_page(request: Request, user=Depends(auth.current_user)):
+    """Embedded third-party map dashboard (S2 Underground CIP/COP)."""
+    return render(request, "map.html", user=user, map_url=MAP_URL)
 
 
 @app.post("/account/password")

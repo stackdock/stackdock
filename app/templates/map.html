@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Map · {{ site_title }}{% endblock %}
+{% block content %}
+<style>
+  /* the map page fills the screen: no trailing page padding to scroll past */
+  main:has(.map-frame) { padding-bottom: 0; }
+  .map-head { display: flex; align-items: baseline; justify-content: space-between;
+              gap: 1rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+  .map-head h1 { margin: 0; }
+  .map-head a { font-size: 0.9rem; }
+  /* CSS fallback; fitMap() below sizes it exactly to the viewport */
+  .map-frame { display: block; width: 100%; height: 75vh; min-height: 380px;
+               border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); }
+</style>
+<div class="map-head">
+  <h1>Map</h1>
+  <a href="{{ map_url }}" target="_blank" rel="noopener noreferrer">Open full screen ↗</a>
+</div>
+<iframe class="map-frame" id="map-frame" src="{{ map_url }}" title="S2 Underground CIP/COP Dashboard"
+        referrerpolicy="no-referrer" allow="fullscreen; geolocation" allowfullscreen></iframe>
+<script>
+  // Break the map out of the 880px text column to the full window width, and
+  // size its height to end exactly at the bottom of the screen (above the
+  // mobile bottom dock), so nothing is clipped and the page doesn't scroll.
+  (function () {
+    var f = document.getElementById("map-frame");
+    function fit() {
+      var cw = document.documentElement.clientWidth;   // excludes scrollbar
+      var gutter = cw < 700 ? 8 : 16;
+      f.style.marginLeft = "0px";
+      var left = f.getBoundingClientRect().left;
+      f.style.width = (cw - 2 * gutter) + "px";
+      f.style.marginLeft = (gutter - left) + "px";
+      var dock = document.getElementById("dock");
+      var dockH = 0;
+      if (dock && getComputedStyle(dock).display !== "none") {
+        var r = dock.getBoundingClientRect();
+        if (r.top < window.innerHeight) dockH = window.innerHeight - r.top;
+      }
+      var top = f.getBoundingClientRect().top + window.scrollY;
+      f.style.height = Math.max(380, window.innerHeight - top - dockH - gutter) + "px";
+    }
+    fit();
+    // the bottom dock is rendered AFTER <main>, so re-measure once it exists
+    document.addEventListener("DOMContentLoaded", fit);
+    window.addEventListener("load", fit);
+    window.addEventListener("resize", fit);
+    window.addEventListener("orientationchange", fit);
+  })();
+</script>
+{% endblock %}

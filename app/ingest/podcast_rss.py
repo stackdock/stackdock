@@ -7,6 +7,7 @@ Works with:
 """
 import hashlib
 import logging
+import mimetypes
 import threading
 from email.utils import parsedate_to_datetime
 import re
@@ -37,7 +38,10 @@ def _download_to_storage(audio_url: str, key: str, headers: dict | None = None,
     with requests.get(audio_url, stream=True, timeout=120,
                       headers=headers or {}, cookies=cookies) as r:
         r.raise_for_status()
-        mime = r.headers.get("Content-Type", "audio/mpeg").split(";")[0]
+        mime = r.headers.get("Content-Type", "audio/mpeg").split(";")[0].strip()
+        if not mime.startswith(("audio/", "video/")):
+            # CDNs serve binary/octet-stream; players refuse a non-audio enclosure
+            mime = mimetypes.guess_type(key)[0] or "audio/mpeg"
         size = int(r.headers.get("Content-Length", 0))
         r.raw.decode_content = True
         storage.upload_stream(r.raw, key, mime)

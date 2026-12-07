@@ -220,6 +220,11 @@ CREATE TABLE IF NOT EXISTS connected_accounts (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS watchdog_alerts (
+    source TEXT PRIMARY KEY,           -- 'substack' | 'patreon'
+    alerted_at TEXT NOT NULL           -- last ingest-stall alert for this source
+);
+
 CREATE TABLE IF NOT EXISTS follows (
     user_id INTEGER NOT NULL,
     kind TEXT NOT NULL,                -- 'pub' (article publication) | 'show' (podcast feed)
@@ -1078,6 +1083,32 @@ def account_with_cookie(service: str, cookie: str):
         return c.execute(
             "SELECT id, user_id, label FROM connected_accounts WHERE service=? AND cookie=?",
             (service, cookie)).fetchone()
+
+
+def last_ingest_at(prefix: str) -> str | None:
+    """created_at of the newest article/episode whose id starts with prefix."""
+    with conn() as c:
+        return c.execute(
+            "SELECT MAX(t) FROM (SELECT MAX(created_at) t FROM articles WHERE message_id LIKE ? "
+            "UNION ALL SELECT MAX(created_at) FROM episodes WHERE guid LIKE ?)",
+            (prefix + "%", prefix + "%")).fetchone()[0]
+
+
+def get_watchdog_alert(source: str) -> str | None:
+    with conn() as c:
+        r = c.execute("SELECT alerted_at FROM watchdog_alerts WHERE source = ?", (source,)).fetchone()
+        return r[0] if r else None
+
+
+def set_watchdog_alert(source: str, ts: str) -> None:
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO watchdog_alerts (source, alerted_at) VALUES (?, ?)",
+                  (source, ts))
+
+
+def clear_watchdog_alert(source: str) -> None:
+    with conn() as c:
+        c.execute("DELETE FROM watchdog_alerts WHERE source = ?", (source,))
 
 
 def list_accounts(service: str | None = None, user_id: int | None = None):
